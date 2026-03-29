@@ -1,0 +1,22 @@
+% Copyright (c) 2014,2016 Casper Ti. Vector
+% Public domain.
+
+\begin{cabstract}
+	在计算机视觉领域，物体检测一直是一个非常重要的方向。
+	在其中，行人检测问题是物体检测方向内一个相对比较重要的问题。
+	该问题涉及到行人的定位与识别，对行人问题的后续分析如外貌模型、身体结构识别等问题的解决均起到相当大的作用。
+	本文针对在固定视角场景下视频中的行人检测问题，提出了一个基于更快的区域卷积神经网络特征\footnote{即Faster Regions with Convolutional Neural Network features, 通常简写为Faster R-CNN}框架\supercite{fasterrcnn}的算法，称为RGB-Binary算法。
+	该算法主要通过修改视觉几何组16层深层网络模型\footnote{即VGG-16}\supercite{VGG16}，配合多分辨率分析方法与跟踪算法，有效地结合了视频中的颜色信息与视频前后帧的联系，从而达到了相较于原始更快的区域卷积神经网络特征算法更优的结果。
+\end{cabstract}
+
+\begin{eabstract}
+	Object detection has significant influence in the field of computer science. 
+	Also, pedestrian detection is comparitively important work among questions in the field of object detection.
+	The methods of locating and recognization are crucial to solve the problem, while at the same time solving the pedestrian detection problem can improve other solutions for related problems like appearance model and human skeletion recognization.
+	In this paper, in order to solve the problem that pedestrian detection in stationary surveillance video, we organized a new algorithm called RGB-Binary based on \textit{Faster Regions with Convolutional Neural Network features}\supercite{fasterrcnn}.
+	Mainly by modifying the VGG-16\supercite{VGG16} neural network, with multiscale analysis and tracking algorithm, the RGB-Binary algorithm effectively combines the color information and the relation between slibling frames in video, achiving a significantly better result than original Faster R-CNN algorithm. 
+	
+	%Test of the English abstract.
+\end{eabstract}
+
+% vim:ts=4:sw=4

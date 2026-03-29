@@ -1,0 +1,925 @@
+% Copyright (c) 2014,2016 Casper Ti. Vector
+% Public domain.
+
+\chapter{相关工作}
+% \pkuthssffaq % 中文测试文字。
+在行人识别领域中，先前的研究学者们已经有了很多解决方案。
+然而可能是受限于数据集与应用场景，他们都只针对了摄像机拍摄到的单帧图片进行检测，而忽略了视频前后帧的相关关系。
+尽管如此，这些研究方法对于后来的研究仍有着指导意义。
+在这之中，几乎所有的算法都运用了机器学习\footnote{即Machine Learning}的方法，并且近几年以深度神经网络\footnote{即Deep Neural Network, 通常简写为DNN}为多。
+
+\section{常用定义}
+由于在前人的相关工作中，一些定义经常被用到，为方便描述起见，在这里先介绍一些定义。
+
+\subsection{边界框}
+在行人检测任务中，研究人员通常使用边界框\footnote{即Bounding Box，有时又称为Region Proposal}来指示行人的位置。
+通常地，一个边界框可以看做平行于坐标轴的一个矩形，由四个数表示，本文使用其左上角的坐标与右下角的坐标表示一个边界框。
+
+\subsection{相交指数}
+相交指数\footnote{即Intersection over Union, 通常简写为IoU}，用来描述两个多边形的相交程度，在本文中描述两个边界框即矩形的相交程度。
+其计算方式为两个多边形的面积交除以其面积并。
+其值范围在$0$至$1$中间。
+
+\subsection{非极大值抑制算法}
+非极大值抑制算法\footnote{即Non-Maximum Suppression，通常简写为NMS}，其主要作用是去掉重复的边界框。
+由于行人检测算法往往会给出许多边界框来表示一个相同的人，这些边界框之间可能差距不大，因此许多行人检测算法引入了非极大值抑制算法来去掉这些重复的边界框。
+
+非极大值抑制算法的思想是，在机器学习的测试结果中，每个物体（在此处为行人）总有一个最接近答案的边界框。
+不妨认为得分越高的边界框越可能代表一个人。
+以该边界框为基准，认为该边界框表示了一个人，删除与该边界框相交指数超过一定程度（通常选为0.7）的边界框。
+按所有边界框的得分从大到小顺序排列，反复执行该操作。
+剩余的边界框集则为最终的表示行人的边界框集。
+算法图\ref{alg:nms}表示了非极大值抑制算法的计算过程。
+
+\begin{algorithm}
+	\begin{algorithmic}[t]
+		\Function {NMS}{AnswerList $RawResult$, threshold $\theta$}
+			\State $Result \leftarrow \emptyset$
+			\While {$RawResult \neq \emptyset$}
+				\State $<window, score> \leftarrow$ The element which has the highest score in $RawResult$
+				\State $Result \leftarrow Result \cup \{<window, score>\}$
+				\For {$<window', score'> \in RawResult$}
+					\If {IoU($window, window'$) $\ge \theta$}
+						\State $RawResult \leftarrow RawResult - \{<window', score'>\}$
+					\EndIf
+				\EndFor
+			\EndWhile
+			\State \textbf{Return} $Result$
+		\EndFunction
+	\end{algorithmic}
+	\caption{非极大值抑制算法}
+	\label{alg:nms}
+\end{algorithm}
+
+\subsection{平均正确率均值}
+平均正确率均值\footnote{即mean Average Precision，通常简写为mAP}通常用来量化描述检测结果。
+其数值定义为以召回率\footnote{即recall rate}为横轴，准确率\footnote{即precision rate}为纵轴，召回-准确曲线下方的面积大小。
+
+\newpage
+
+\section{梯度直方图与支持向量机算法}
+2005年，Navneet Dalal和Bill Triggs提出了一个非常著名的行人检测的算法，即结合梯度直方图\footnote{即Histogram of Gradient,通常简写为HOG}与支持向量机\footnote{即Supporting Vector Machine,通常简写为SVM}实现行人检测\supercite{HOGSVM}。
+该算法可以被看做是行人检测问题中第一个成熟的机器学习算法，开创了用机器学习来计算行人检测的先河。
+
+该算法的大致思想是：认为图片上人物的信息可以用梯度直方图来表示。
+训练时，计算现有样本的梯度直方图，用支持向量机进行学习，将人物图片和非人物图片分成两类。
+测试时，先将原图对于多个可能的大小进行调整，对于每个大小，用滑动窗口进行扫描，对滑动窗口内的图片计算梯度直方图，并用支持向量机预测其是否为人。
+对于所有预测为人物的窗口，通过非极大值抑制算法过滤掉大部分重复的边界框，认为剩余输出的边界框都是行人。
+
+该算法训练时流程图如图\ref{alg:hogsvm}。
+由于梯度直方图与支持向量机与本文主题并无较大关联，在此略去不谈。本文主要关注算法的流程。
+
+\begin{algorithm}
+	\begin{algorithmic}[t]
+		\Function {PredictPicture}{Classifier $D$, Picture $P$}
+			\State Calculate the HOG of $P$,
+			\State Apply the SVM classifier $D$ on the vector and return the result and the score.
+		\EndFunction
+		\newline
+		\Function {Train}{Positive Multiset $P$, Negative Multiset $N$, Training Counter $T$}
+			\State Initialize SVM Classifier $D$
+			\While{$T>0$}
+				\State $P' \leftarrow$ sampling $P$
+				\State $N' \leftarrow$ sampling $N$, keeping$|N'| >> |P'|$
+				\State $vectorP, vectorN \leftarrow$ CalculateHOG($P'$), CalculateHOG($N'$)
+				\State $D \leftarrow TrainSVM(D, vectorP, vectorN)$
+				\For {$CurrentPicture \in N'$}	
+					\State $<PredictResult, Score> \leftarrow PredictPicture(D, CurrentPicture)$
+					\If {$PredictResult = IsHuman$}
+						\State $N \leftarrow N \cup \{CurrentPicture\}$
+					\EndIf
+				\EndFor
+				\State $T \leftarrow T-1$
+			\EndWhile
+			\State \textbf{Return} Classifier $D$
+		\EndFunction	
+		\newline
+		\Function {Test}{Target Picture $P$, Classifier $D$，Threshold $\theta$}
+			\State $Result \leftarrow \emptyset$
+			\For{$SlidingWindow \in P$} 
+				\State $<PredictResult, score> \leftarrow$ PredictPicture($D$, $P[SlidingWindow]$)
+				\If {$PredictResult = IsHuman$}
+					\State $Result \leftarrow Result \cup \{<SlidingWindow, score>\}$
+				\EndIf
+			\EndFor
+			\State \textbf{Return} NMS($Result$, $\theta$)
+		\EndFunction
+	\end{algorithmic}
+	\caption{梯度直方图与支持向量机算法}
+	\label{alg:hogsvm}
+\end{algorithm}
+
+	该算法中，有一些思想与方法非常实用。
+	一是滑动窗口的思想。
+	通过滑动窗口，该算法将“寻找行人的位置”的问题变为了“判断一个位置是否是行人”的问题，进而使问题可以用支持向量机进行二分类从而求解。
+	二是负样本反复学习的问题。
+	在行人检测领域，负样本要远远多于正样本，而大部分负样本是几乎无意义的，识别准确率主要依赖于与人相似的物体。
+	从伪代码中可以看出，该算法对于判断错误的负样本进行了加权反复学习，从而使检测结果更为精确。
+
+\newpage
+	
+\section{神经网络}
+
+	考虑一个有监督学习\footnote{即supervised learning}任务，即给出了已标注数据集$(x_{i}, y_{i})$，该任务需要学习得到一个函数$F(z)$，使$$|F(x_{i})-y_{i}|$$的值尽可能小。
+
+	人工神经网络\footnote{即Artificial Neural Network, 通常简写为ANN}，通过模仿人脑的运行，提供了一种方法来生成一个不容易被简单数学公式描述的函数$F(z)$，即整个神经网络可以看做函数$F(z)$。
+	
+	人工神经网络通常以神经元为最小单位，每个神经元有一个输出值，由连向该神经元的所有神经元的输出值，参数矩阵，以及当前神经元的激活函数\footnote{即activation function}决定。
+	
+	举例来说，若有$N$个输出值连向一个神经元，每个输出值记为$x_{i}$，激活函数为$f(z)$，参数矩阵为$<W, b>$，则该神经元的输出值为$$f(\textbf{W}x + \textbf{b})$$
+	即，一个神经元可以看做一个从$R^{N}$到$R$的函数；神经元的组合即为函数的复合。
+	
+	激活函数可以选择各种各样的函数，如$sigmoid$函数$$sigmoid(z) = \frac{1}{1+e^{-z}}$$
+	$tanh$函数$$tanh(z) = \frac{e^{z}-e^{-z}}{e^{z}+e^{-z}}$$等。
+	激活函数的主要作用是为神经网络引入非线性部分，使神经网络的拟合函数的能力更强。
+	激活函数的另一个作用是对输出的值进行限制。
+	如$tanh$将输出值限制在$(-1, 1)$，$sigmoid$将输出值限制在$(0, 1)$。
+	
+	还有一类常用的激活函数需要同时根据多个神经元的输出计算其输出。
+	以 $softmax$回归函数为例。
+	$softmax$回归设计为解决多分类问题。
+	假设共有$K$个神经元，它们的输出分别为$z_{1}, z_{2}, ..., z_{K}$，则$softmax$函数定义为$$f(z_{i}) = \frac{e^{z_{i}}}{\sum_{j=1}^{K}e^{z_{j}}}$$
+	
+	注意到$softmax$函数将所有神经元的输出值进行了正规化，使输出值的和成为了$1$。
+	因此$softmax$函数可以看做生成了一个$K$分类的概率分布。
+	
+	当激活函数取可导函数时，函数的输出$f(\textbf{W}x+\textbf{b})$对$W,b$均是可导的。
+	即在输入的$x$固定时，可以通过梯度下降的方法来降低$f(\textbf{W}x+\textbf{b})$与$y$的差距。
+	同样地，由于$f(\textbf{W}x+\textbf{b})$对$x$也可导，根据计算导数的链式法则，对于多个神经元复合的神经网络，同样可以使用梯度下降的方法来调整网络参数。
+	
+	一个神经网络可以看做多个简单的神经元连接而成的网络。
+	通常地，神经元以“层”为单位组织起来。
+	对于一个数据向量的输入，可以定义一个输入层，输入层的每一个节点都只输出一个值，表示向量相应位置的值。
+	
+	\subsection{全连接层}
+	一个含有$N$个节点的“全连接层”\footnote{即Fully Connected Layer，通常简写为fc}包含$N$个神经元，每个神经元的输入是上一层的所有神经元。
+	因此，若上一层有$M$个神经元，则该层需要的神经网络参数有$N(M+1)$个。
+	
+	\subsection{卷积层}
+	在卷积神经网络中，常见的层除了全连接层，还有卷积层与池化层等。
+	
+	注意到自然的图片具有“平移不变性”，即对图片的一个部分位置的识别方法往往可以扩展到图片的其它地方。
+	由于全连接层的每个神经元之间没有关系，不能很好地处理这种“平移不变性”，“卷积层”\footnote{即Convolution Layer，通常简写为conv}的引入很好地解决了这个问题。
+	卷积层的思想是对于每一个图片的部分，用相同的函数进行处理，从而大大减少参数的个数，降低过拟合\footnote{即overfit}的可能性。
+	
+	卷积层的实现相对全连接层较为复杂，需要定义卷积核个数$filter$，卷积核大小 $(row, column)$，卷积步长$stride$，与向外填$0$的宽度$padding$。
+	卷积层的计算方法是，先按$padding$的数量在图像边界上补相应宽度的$0$，然后对于每一个卷积核，按指定的卷积步长扫描原图，对卷积核大小内的像素点进行卷积操作，计算得到答案。
+	
+	若上一层的输入图片有$c$个通道，则卷积层需要的参数个数为$c \times filter \times row \times column$。
+	
+	\subsection{池化层}
+	池化层\footnote{即Pooling Layer，通常简写为pool}的主要作用是处理平移不变性以及减少参数个数。
+	池化层分两种：最大池化层\footnote{即Max Pooling Layer}与平均池化层\footnote{即Average Pooling Layer}。
+	池化层的思想是将一个区域的值用一个有代表性的值代替，从而做到减少参数，增加非线性因素，与扩大神经元的接受域\footnote{即receptive field}。
+	
+	通常说的池化层都指最大池化层。
+	在这里也以最大池化层为例。
+	池化层与卷积层比较相似，需要参数池化核大小$(row, column)$，池化步长$stride$。
+	
+	池化层的计算方法是，对于池化核，按指定的池化步长扫描原图，对池化核大小内的像素点取最大值操作，计算得到答案。
+	
+	池化层不需要其它参数。
+
+\newpage
+	
+\section{亚历克斯网络}
+	2012年，Alex Krizhevksy等人通过卷积神经网络，在2012年图象网络广尺度视觉识别挑战赛\footnote{即Imagenet Large Scale Visual Recognition Challenge 2012，通常简写为ILSVRC2012}中\supercite{inet}，以前五错误率为0.15315，远远领先于第二名的结果0.26172，获得了最优结果\supercite{alexnet}。
+	深层卷积神经网络也因此成为机器学习界，尤其在计算机视觉界的新宠。
+	Alex等人使用的神经网络现在通常被称作亚历克斯网络\footnote{即Alexnet}。
+	许多后来的神经网络都借鉴了亚历克斯网络的思想或是框架。
+	在这篇文章中，有一些相对于原先神经网络较为新颖的内容。
+	
+	第一点是亚历克斯网络对于激活函数的选择。
+	在亚历克斯网络之前，如上文所指出地，激活函数通常使用$sigmoid$函数或是$tanh$函数，将神经元的输出限制在范围$(0, 1)$或是$(-1, 1)$之间。
+	尽管这样的激活函数提供了非常强的非线性函数，又将一个定义域在实数域上的输出平滑地转到了一个合理的区间，它们也有一个非常大的缺陷。
+	以$tanh$函数为例，即$$f(x)=\frac{e^{z}-e^{-z}}{e^{z}+e^{-z}}$$
+	
+	在反向传播时，若当神经元经过激活函数前的输出值的过大或过小，$f(z)$的值会变得非常接近$-1$或$1$。
+	由于其导数计算公式为$$f'(z)=(1-f(z))^{2}$$
+	
+	$f'(z)$的值会非常靠近$0$。
+	作为结果，神经网络会变得非常难以修改自身的参数，从而导致其收敛慢。
+	
+	相对应地，亚历克斯网络采用矫正线性单元\footnote{即Rectified Linear Units，通常简写为ReLU}作为其网络的激活函数。
+	其函数形式为$$f(z)=\frac{|z|+z}{2}$$
+	
+	运用矫正线性单元的想法是减少激活函数对于训练网络产生的影响，在此同时仍然产生非线性因子。
+	因此，分段线性函数成为了一个非常好的选择。
+	该函数的优势在于，只要$z$是正数，$f'(z)$的值总是$1$，避免了因$z$太大而导致的梯度消失现象。
+	在文中作者也指出，在CIFAR-10数据集上\supercite{cifar10}，其试验的一个四层卷积神经网络，当使用矫正线性单元作为激活函数时，到达$25\%$错误率时所需的时间大约是使用$tanh$函数的六分之一。
+	由此可见，矫正线性单元在训练大网络的时候相对于原先的激活函数$tanh$等在训练时间方面有着非常大的提升。
+	在最近的2015年图象网络广尺度视觉识别挑战赛中，取得第一名的队伍仍然在其网络中使用了矫正线性单元作为激活函数\supercite{resnet}。
+	
+	第二点是本地反应中和\footnote{即Local Response Normalization，通常简写为LRN}函数。
+	其作用为对于神经元经过激活函数（在这里即为矫正线性单元）输出的值，再通过其定义的本地反应中和激活函数，得到最后神经元的输出。
+	定义$a^{i}_{x,y}$为神经元输出在第$i$个卷积核上，位置$(x,y)$的值，$b^{i}_{x,y}$为通过本地反应中和后的在第$i$个卷积核上，位置$(x,y)$的值，则本地反应中和函数定义为$$b^{i}_{x,y}=\frac{a^{i}_{x,y}}{(k+\alpha\sum^{min(N-1, i+n/2)}_{j=max(0,i-n/2)}(a^{j}_{x,y})^{2})^{\beta}}$$
+	
+	其中$k,n,\alpha,\beta$为预先设定的参数。
+	作者指出加入本地反应中和后结果相较于不加入效果有显著提升。
+	
+	第三点是重叠池化\footnote{即Overlappping Pooling}。
+	传统池化层通常其池化核边长等同于池化步长；当池化核边长大于池化步长时，池化操作会出现一定程度上的重叠。
+	作者指出，有一定重叠的池化操作可以在一定程度上避免过拟合。
+	
+	第四点是流失层\footnote{即Dropout}的运用。
+	流失层的思路是让每个神经元都能够单独地表示一定意义的信息。
+	因此在训练神经网络时，对于每个神经元，通过流失层后有$50\%$的概率，使其输出变为0。
+	通过这个操作，任意两个神经元同时有输出的概率变为原来的四分之一，从而减少了神经元共同作用导致的影响，令神经元能够强制表示一定程度的信息。
+	在测试神经网络时，数据通过流失层会对于所有神经元的输出除以$2$。
+	作者指出，虽然流失层的加入会导致网络的训练消耗更多的时间，但是它有效地避免了过拟合对网络的影响。
+	
+	表格\ref{tab:alexnet}描述了亚历克斯网络的结构。
+	最后输出层包含$1000$个元素的全连接的目的是计算$1000$类的分类任务。
+	
+	当然，亚历克斯网络的目标是为了判断一张大小固定的图片中物体的分类。
+	为了找到给定图片中人物的位置，还需要使用其它算法，如前文在梯度直方图与支持向量机算法中用到的滑动窗口法。
+	后文也会介绍一些其它的方法。
+
+	\newpage
+	
+	\begin{table}[!hbp]
+		\begin{tabular}{|c|c|c|c|c|c|c|c|}
+			\hline
+			Layer & filter & row & column & stride & padding & Output Shape & Activation \\
+			\hline
+			Input & - & - & - & - & - & $3 \times 224 \times 224$ & - \\
+			\hline
+			Conv & $96$ & $11$ & $11$ & $4$ & $0$ & $96 \times 55 \times 55$ & ReLU, LRN \\
+			\hline
+			Pool & - & $3$ & $3$ & $2$ & - & $96 \times 27 \times 27$ & - \\
+			\hline
+			Conv & $256$ & $5$ & $5$ & $1$ & $2$ & $256 \times 27 \times 27$ & ReLU, LRN \\
+			\hline 
+			Pool & - & $3$ & $3$ & $2$ & - & $256 \times 13 \times 13$ & - \\
+			\hline
+			Conv & $384$ & $3$ & $3$ & $1$ & $1$ & $384 \times 13 \times 13$ & ReLU \\
+			\hline
+			Conv & $384$ & $3$ & $3$ & $1$ & $1$ & $384 \times 13 \times 13$ & ReLU \\
+			\hline
+			Conv & $256$ & $3$ & $3$ & $1$ & $1$ & $256 \times 13 \times 13$ & ReLU \\
+			\hline 
+			Pool & - & $3$ & $3$ & $2$ & - & $256 \times 6 \times 6$ & - \\
+			\hline
+			FC & - & - & - & - & - & $4096$ & Dropout, ReLU \\
+			\hline
+			FC & - & - & - & - & - & $4096$ & Dropout, ReLU \\
+			\hline
+			Output & - & - & - & - & - & $1000$ & Softmax \\
+			\hline
+		\end{tabular}
+		\caption{亚历克斯网络}
+		\label{tab:alexnet}
+	\end{table}
+	
+	\newpage
+	
+\section{视觉几何组深层模型}
+	2015年，视觉几何组\footnote{即Visual Geometry Group}发布了他们使用的五个深层网络模型\supercite{VGG16}。
+	这些模型的含参数层\footnote{即卷积层与全连接层}数量分别为$11,13,16,16,19$层。
+	视觉几何组的模型都有一些特点。
+	
+	首先，其模型的卷积层的$row$与$column$均为$3$。
+	其作者指出，连续使用两个卷积核大小为$3 \times 3$的卷积层，可以代替一个卷积核大小为$5 \times 5$的卷积层。
+	与此同时，在卷积核个数相同的时候，使用两个卷积核大小为$3 \times 3$的卷积层所需的计算量要小于一个卷积核大小为$5 \times 5$的卷积层。
+	这是因为，不妨设当前图片有$C$个通道，图片长宽分别为$N$与$M$，不考虑边界补全的情况下，使用两个卷积核大小为$3 \times 3$的卷积层的参数个数为$$2 \times C\times N\times M \times 3 \times 3 = 18CNM$$
+	而使用一个卷积核大小为$5 \times 5$的卷积层，其参数个数为$$C\times N\times M \times 5 \times 5 = 25CNM > 18CNM$$
+	并且，使用多个卷积层还能够加入更多的激活函数，增加网络的非线性参数，使网络的拟合能力更强。
+	
+	其次，该模型保留了亚历克斯网络的大致结构，即首先接五个卷积层，在最后加入全连接层的结构。
+	这样的好处是使原先的模型有着相当强的可移植性，易于学习。
+	总体来说，这些模型相对于之前研究人员提出的模型，在结构相对简单易理解的情况下，层数较多，从而具有相对较好的效果。
+	本文使用了文中的一个$16$参数层模型\footnote{即VGG-16}，其模型结构如表格\ref{tab:vgg16}。
+	\begin{table}[!hbp]
+		\begin{tabular}{|c|c|c|c|c|c|c|c|}
+			\hline
+			Layer & filter & row & column & stride & padding & Output Shape & Activation \\
+			\hline
+			Input & - & - & - & - & - & $3 \times 224 \times 224$ & - \\
+			\hline
+			Conv1\_1 & $64$ & $3$ & $3$ & $1$ & $1$ & $64 \times 224 \times 224$ & ReLU \\
+			\hline
+			Conv1\_2 & $64$ & $3$ & $3$ & $1$ & $1$ & $64 \times 224 \times 224$ & ReLU \\
+			\hline
+			Pool1 & - & $2$ & $2$ & $2$ & - & $64 \times 112 \times 112$ & - \\
+			\hline
+			Conv2\_1 & $128$ & $3$ & $3$ & $1$ & $1$ & $128 \times 112 \times 112$ & ReLU \\
+			\hline
+			Conv2\_2 & $128$ & $3$ & $3$ & $1$ & $1$ & $128 \times 112 \times 112$ & ReLU \\
+			\hline
+			Pool2 & - & $2$ & $2$ & $2$ & - & $128 \times 56 \times 56$ & - \\
+			\hline
+			Conv3\_1 & $256$ & $3$ & $3$ & $1$ & $1$ & $256 \times 56 \times 56$ & ReLU \\
+			\hline
+			Conv3\_2 & $256$ & $3$ & $3$ & $1$ & $1$ & $256 \times 56 \times 56$ & ReLU \\
+			\hline
+			Conv3\_3 & $256$ & $3$ & $3$ & $1$ & $1$ & $256 \times 56 \times 56$ & ReLU \\
+			\hline
+			Pool3 & - & $2$ & $2$ & $2$ & - & $256 \times 28 \times 28$ & - \\
+			\hline
+			Conv4\_1 & $512$ & $3$ & $3$ & $1$ & $1$ & $512 \times 28 \times 28$ & ReLU \\
+			\hline
+			Conv4\_2 & $512$ & $3$ & $3$ & $1$ & $1$ & $512 \times 28 \times 28$ & ReLU \\
+			\hline
+			Conv4\_3 & $512$ & $3$ & $3$ & $1$ & $1$ & $512 \times 28 \times 28$ & ReLU \\
+			\hline
+			Pool4 & - & $2$ & $2$ & $2$ & - & $512 \times 14 \times 14$ & - \\
+			\hline
+			Conv5\_1 & $512$ & $3$ & $3$ & $1$ & $1$ & $512 \times 14 \times 14$ & ReLU \\
+			\hline
+			Conv5\_2 & $512$ & $3$ & $3$ & $1$ & $1$ & $512 \times 14 \times 14$ & ReLU \\
+			\hline
+			Conv5\_3 & $512$ & $3$ & $3$ & $1$ & $1$ & $512 \times 14 \times 14$ & ReLU \\
+			\hline
+			Pool5 & - & $2$ & $2$ & $2$ & - & $512 \times 7 \times 7$ & - \\
+			\hline
+			FC6 & - & - & - & - & - & $4096$ & Dropout, ReLU \\
+			\hline
+			FC7 & - & - & - & - & - & $4096$ & Dropout, ReLU \\
+			\hline
+			Output & - & - & - & - & - & $1000$ & Softmax \\
+			\hline
+		\end{tabular}
+		\caption{视觉几何组16层网络模型}
+		\label{tab:vgg16}
+	\end{table}
+
+% overfeat
+% \section{overfeat}
+% 滑动窗口，多scale合并，去fc化
+
+\newpage
+
+% RCNN
+\section{区域卷积神经网络特征系列算法}
+\subsection{区域卷积神经网络特征算法}
+区域卷积神经网络特征算法\footnote{即Regions with Convolutional Neural Network features，通常简写为R-CNN}是由Ross Girshick等提出的一套较为成熟的从图像到物体分类的端对端的识别方法\supercite{rcnn}。
+对于给定图像输入和一系列的边界框，区域卷积神经网络特征算法对于每个边界框，会输出一个分类标号，表示该框内物体最有可能的分类（包括无物体）。
+该算法需要选择搜索算法\footnote{即Selective Search算法，通常简写为SS}给出一些可能包含行人的边界框\supercite{ss}。
+
+在训练与检测神经网络时，该算法步骤大致如流程图\ref{alg:rcnn}。
+\begin{algorithm}
+	\begin{algorithmic}[t]
+		\Function {SelectiveSearch}{Picture $P$}
+			\State Return 2000 Bounding Boxes
+		\EndFunction
+		\newline
+		\Function {Train}{Dataset $S$, Net $N$}
+			\State Assert $N$ is the net trained by Imagenet
+			\State $Data \leftarrow \emptyset$
+			\For {$<P, Boxes, Labels> \in S$}
+				\State $BoundingBoxList \leftarrow$ SelectiveSearch($P$)
+				\For {$B \in BoundingBoxList$}
+					\State $\theta, B', L' \leftarrow$ the IoU, Bounding Box and Labels in $<Boxes, Labels>$ which has the maximum IoU with $B$
+					\If {$\theta \ge 0.5$}
+						\State $Data \leftarrow Data \cup <P[B], L'>$
+					\Else
+						\State $Data \leftarrow Data \cup <P[B], Empty>$
+					\EndIf
+				\EndFor
+			\EndFor
+			\State Train Neural Network with $N$
+			\State \textbf{Return} $N$
+		\EndFunction
+		\newline
+		\Function {Test}{Picture $P$, Net $N$}
+			\State $BoundingBoxList \leftarrow$ SelectiveSearch($P$)
+			\State $Result \leftarrow \emptyset$
+			\For {$B \in BoundingBoxList$}
+				\State $V \leftarrow$ TestPicture($N, P[B]$)
+				\State $Result \cup <B, V>$
+			\EndFor
+			\State $Result \leftarrow$ NMS($Result, 0.7$)
+			\State \textbf{Return} $Result$
+		\EndFunction
+	\end{algorithmic}
+	\caption{区域卷积神经网络特征算法}
+	\label{alg:rcnn}
+\end{algorithm}
+
+在端对端的物体检测问题上，区域卷积神经网络特征算法是一个非常优秀的尝试，但是它的一个非常大的缺陷：速度太慢。
+由于原文提取了近两千个关键区域，每个关键区域都需要进行调整大小并通过神经网络，工作量非常大，从而导致了效率的低下。
+
+% Fast RCNN
+\newpage
+
+\subsection{快速区域卷积神经网络特征算法}
+为了改进区域卷积神经网络特征算法的效率问题，Ross Girshick提出了一个新的算法，名为快速区域卷积神经网络特征算法\footnote{即Fast Regions with Convolutional Neural Network features,通常简写为Fast R-CNN}，对区域卷积神经网络特征算法进行了改进\supercite{fastrcnn}。
+
+观察到区域卷积神经网络特征算法中许多关键区域有着大量重叠部分，而计算卷积神经网络时，这些部分实际上被重复计算了多次。
+在快速区域卷积神经网络特征算法中，算法先令给定的图经过多个卷积层与池化层，计算得到一个中间结果。
+以视觉几何组16层网络模型为例。
+先将原图通过表\ref{tab:vgg16}中conv1\_1至conv5\_3的部分，生成一张卷积特征图。
+注意此处网络每层的输出大小与表格中标明的输出大小不一样，取决于输入图片的大小。
+对于原图中的一个关键区域，在中间结果上找到对应的神经网络的输出部分，用这一部分结果代替快速区域卷积神经网络特征算法中完成卷积操作后的部分。
+注意到由于没有做调整大小的工作，得到的卷积结果的大小不一致，作者添加了一个新的神经网络层，即关键区域池化层\footnote{即Region of Interest Pooling Layer, 通常简写为RoIPooling} ，对卷积层输出的区域大小进行平均值池化，从而使输出大小标准化，达到对不同大小的关键区域都能预测的效果，提高了检测部分的效率。
+此处关键区域池化层将每个关键区域对应的卷积图通过平均值池化调整大小至$512\times 7\times 7$，使算法可以利用网络后方的全连接层。
+
+相比于区域卷积神经网络特征算法，快速区域卷积神经网络特征算法有了一些显著的改进。
+一方面是由于神经网络要求输入固定，之前的神经网络结构大部分要调整输入图片的大小，来匹配神经网络的输入层，在这个步骤上会丢掉许多信息。
+而区域卷积神经网络特征算法通过引入关键区域池化层，巧妙地解决了这一问题，使算法在理论上可以不丢失信息地检测任何合理大小的图片。
+
+另一方面，快速区域卷积神经网络特征算法通过共用计算得到的卷积神经网络信息，大大减少了计算量，避免了因重复计算带来的时间损失。
+美中不足的是，由于快速区域卷积神经网络特征算法依赖于选择搜索算法提供的边界框，而选择搜索算法要耗费大量的时间，快速区域卷积神经网络特征算法时间效率仍然较低。
+
+% Faster RCNN
+\newpage
+
+\subsection{更快的区域卷积神经网络特征算法}
+更快的区域卷积神经网络特征算法\footnote{即Faster Regions with Convolutional Neural Network features，通常简写为Faster R-CNN}的提出是为了解决选择搜索算法耗时过高的问题\supercite{fasterrcnn}。
+在更快的区域卷积神经网络特征算法中，作者提出可以训练一个较小的用来生成可能的边界框的网络\footnote{即Region Proposal Network, 通常简写为RPN}，从而代替选择搜索算法。
+边界框网络需要做到具有高召回率，快速的特点。
+
+另一个非常重要的部分是边界框网络并不直接输出边界框的位置，而是对于得到的最后的卷积图上的每个像素，生成$9$个以它自己为中心的固定大小的边界框。
+每个像素上的值可以被看作一个特征向量，把这个特征向量乘上固定的通过训练得到的矩阵进行计算，得到$36$个数，来代表$9$个边界框的偏移量。
+由于更快的区域卷积神经网络特征算法需要面对选择一定数量的边界框的问题，边界框的得分是通过另一个训练得到的矩阵计算得到的。
+
+在实际实现中，该网络非常巧妙地提取了卷积神经网络的浅层特征，即与检测网络共用了网络的前半部分，有助于减少训练量与过拟合的可能性。
+同样以视觉几何组16层网络模型为例。
+从快速区域卷积神经网络特征算法中生成的卷积特征图上，边界框网络引出新的卷积层生成边界框。
+具体网络结构可以参考表格\ref{tab:rgbb}的边界框网络部分。
+
+边界框网络的优点是结合了生成边界框与分类检测，计算速度大大提升，甚至可以达到实时，于此同时实验效果稍有提升。
+相比于选择搜索算法，边界框网络只需要生成约300个边界框，就能够超越选择搜索算法生成2000个边界框的效果。
+边界框网络也有一些缺点。
+一是训练网络时较为麻烦，需要交替训练边界框网络和分类网络，更为耗时。
+二是受边界框网络的参数所限，生成的边界框大小适中，无法处理检测物体过大（过近）或过小（过远）的问题。
+该问题可以通过修改生成的通过特征向量计算得到的矩阵的参数个数来得到缓解。
+总体来看，更快的区域卷积神经网络特征算法仍然是一个非常优秀的框架。
+在最近发表结果的ILSVRC 2015上，许多队伍使用了基于更快的区域卷积神经网络特征算法类似的架构得到了较好的结果。
+
+\newpage
+
+\subsection{端对端的更快的区域卷积神经网络特征算法}
+在上一小节中，注意到要在更快的区域卷积神经网络特征算法框架下训练网络，必须反复训练边界框网络网络与检测网络。
+一个自然的想法是，为什么不将这两个部分一起进行训练呢？
+首先，考虑在原始的更快的区域卷积神经网络特征算法网络中，要分开训练两个网络的原因。
+由于神经网络每一层的传递都要求是可导的，不然会导致无法反向传播更新网络。
+此处，边界框网络要向检测网络传递输出的框的信息，
+即检测网络的损失函数要对边界框网络的输出求导，即对边界框的位置求导，而这是无法求得的。
+
+端对端的更快的区域卷积神经网络特征算法的提出，就是为了解决这个问题。
+注意到在边界框网络和检测网络中均有损失函数。
+换句话说，即使检测网络的损失函数不对边界框网络的输出求导，边界框网络也可以向降低损失函数的方向进行调整权值。
+于是可以直接针对图片与标注的边界框，对网络进行训练，省去了交替训练网络的麻烦。
+图\ref{fig:faster_rcnn}描述了端对端的更快的区域卷积神经网络特征算法的流程。
+
+\begin{figure}[!hbp]
+	\includegraphics[width=16cm]{images/faster_rcnn.eps}
+	\caption{端对端的更快的区域卷积神经网络特征算法的流程}
+	\label{fig:faster_rcnn}
+\end{figure}
+
+%更快的区域卷积神经网络特征算法
+\newpage
+
+\chapter{RGB-Binary算法}
+\section{算法介绍}
+受计算机的速度以及数据集的大小所限，先前的行人检测算法少有在神经网络中考虑视频中相邻帧之间的相关关系.
+相对地，先前算法通常在检测结束时候利用物体追踪算法来补全丢失的信息。
+由此可以提出一个问题：在神经网络中加入相邻帧的相关关系是否会对行人识别产生重要的影响？
+
+注意到在固定的场景下，即背景不变的情况下，相较于静止的物体，一个运动的物体容易受到人的关注，让人做出“这里有一个物体”的判断。
+这个想法可能有助于边界框网络寻找可能人物的位置，本文通过改变端对端的更快的区域卷积神经网络特征算法框架中的视觉几何组16层网络模型的网络结构，实现利用“运动信息”提高行人检测的准确度。
+
+\section{网络构造}
+该算法使用修改后的结合端对端的更快的区域卷积神经网络特征算法与视觉几何组16层网络模型进行训练。
+网络结构如表格\ref{tab:rgbb}。
+
+\begin{table}[!hbp]
+	\begin{tabular}{|c|c|c|c|c|c|c|c|}
+		\hline
+		Layer & filter & row & column & stride & padding & Output Shape & Activation \\
+		\hline
+		\multicolumn{8}{|c|}{VGG-16 Convolutional Neural Network} \\
+		\hline
+		Input & - & - & - & - & - & $4 \times N \times M$ & - \\
+		\hline
+		Conv1\_1 & $64$ & $3$ & $3$ & $1$ & $1$ & $64 \times N \times M$ & ReLU \\
+		\hline
+		Conv1\_2 & $64$ & $3$ & $3$ & $1$ & $1$ & $64 \times N \times M$ & ReLU \\
+		\hline
+		Pool1 & - & $2$ & $2$ & $2$ & - & $64 \times \frac{N}{2} \times \frac{M}{2}$ & - \\
+		\hline
+		Conv2\_1 & $128$ & $3$ & $3$ & $1$ & $1$ & $128 \times \frac{N}{2} \times \frac{M}{2}$ & ReLU \\
+		\hline
+		Conv2\_2 & $128$ & $3$ & $3$ & $1$ & $1$ & $128 \times \frac{N}{2} \times \frac{M}{2}$ & ReLU \\
+		\hline
+		Pool2 & - & $2$ & $2$ & $2$ & - & $128 \times \frac{N}{4} \times \frac{M}{4}$ & - \\
+		\hline
+		Conv3\_1 & $256$ & $3$ & $3$ & $1$ & $1$ & $256 \times \frac{N}{4} \times \frac{M}{4}$ & ReLU \\
+		\hline
+		Conv3\_2 & $256$ & $3$ & $3$ & $1$ & $1$ & $256 \times \frac{N}{4} \times \frac{M}{4}$ & ReLU \\
+		\hline
+		Conv3\_3 & $256$ & $3$ & $3$ & $1$ & $1$ & $256 \times \frac{N}{4} \times \frac{M}{4}$ & ReLU \\
+		\hline
+		Pool3 & - & $2$ & $2$ & $2$ & - & $256 \times \frac{N}{8} \times \frac{M}{8}$ & - \\
+		\hline
+		Conv4\_1 & $512$ & $3$ & $3$ & $1$ & $1$ & $512 \times \frac{N}{8} \times \frac{M}{8}$ & ReLU \\
+		\hline
+		Conv4\_2 & $512$ & $3$ & $3$ & $1$ & $1$ & $512 \times \frac{N}{8} \times \frac{M}{8}$ & ReLU \\
+		\hline
+		Conv4\_3 & $512$ & $3$ & $3$ & $1$ & $1$ & $512 \times \frac{N}{8} \times \frac{M}{8}$ & ReLU \\
+		\hline
+		Pool4 & - & $2$ & $2$ & $2$ & - & $512 \times \frac{N}{16} \times \frac{M}{16}$ & - \\
+		\hline
+		Conv5\_1 & $512$ & $3$ & $3$ & $1$ & $1$ & $512 \times \frac{N}{16} \times \frac{M}{16}$ & ReLU \\
+		\hline
+		Conv5\_2 & $512$ & $3$ & $3$ & $1$ & $1$ & $512 \times \frac{N}{16} \times \frac{M}{16}$ & ReLU \\
+		\hline
+		Conv5\_3 & $512$ & $3$ & $3$ & $1$ & $1$ & $512 \times \frac{N}{16} \times \frac{M}{16}$ & ReLU \\
+		\hline
+		\multicolumn{8}{|c|}{Region Proposal Network} \\
+		\hline
+		Conv\_rpn & $512$ & $3$ & $3$ & $1$ & $1$ & $512 \times \frac{N}{16} \times \frac{M}{16}$ & ReLU \\
+		\hline
+		Conv\_bbox & $36$ & $1$ & $1$ & $1$ & $0$ & $36 \times \frac{N}{16} \times \frac{M}{16}$ & - \\
+		\hline
+		Conv\_score & $18$ & $1$ & $1$ & $1$ & $0$ & $18 \times \frac{N}{16} \times \frac{M}{16}$ & Softmax \\
+		\hline
+		\multicolumn{8}{|c|}{Detection Network} \\
+		\hline
+		RoIPooling & - & $7$ & $7$ & - & - & $512 \times 7 \times 7$ & - \\
+		\hline
+		FC6 & - & - & - & - & - & $4096$ & Dropout, ReLU \\
+		\hline
+		FC7 & - & - & - & - & - & $4096$ & Dropout, ReLU \\
+		\hline
+		Output1 & - & - & - & - & - & $2$ & Softmax \\
+		\hline
+		Output2 & - & - & - & - & - & $8$ & - \\
+		\hline
+	\end{tabular}
+	\caption{RGB-Binary网络模型}
+	\label{tab:rgbb}
+\end{table}
+
+注意此处边界框网络和检测网络均直接连接在上半部分的卷积网络之后。
+ Conv\_bbox 与 Conv\_score 层均连接在 Conv\_rpn 层之后，其卷积核为$1 \times 1$，分别代表每个点以自己为中心生成的$9$个边界框的调整值与该边界框相对应的分数。
+分数的个数共$18$个，其含义为$9$个边界框，每个输出两个数，分别表示存在物体的概率与不存在物体的概率。
+由于通过 $Softmax$激活层，其概率和必为$1$。
+
+Output1与Output2层均连接在最后一层$4096$个节点的全连接之后。
+Output1输出$2$个值，分别表示该边界框是行人与不是人的概率，通过 $Softmax$将概率正则化为$1$。
+Output2设计为对于输出的边界框进一步调整，使其能够更好地表示一个人。
+Output2输出$8$个值，前$4$个值并没有被用到，其作用为对齐，降低实现难度。
+后$4$个值表示如果该边界框是人，边界框所需要的偏移量。
+
+训练时将边界框网络的所有输出边界框结合标注数据，取出$128$个边界框，保持一定正负样本比例，放入检测网络。
+测试时直接将边界框网络的所有输出边界框经过极大值抑制算法后，取出$300$个得分最高的边界框进入检测网络，对于结果再次通过极大值抑制算法，得到最后的结果。
+
+与原先的视觉几何组16层网络相比，该网络修改了第一层，使其由红、绿、蓝三通道变为红、绿、蓝、二进制四通道。
+二进制通道的构造流程如流程图\ref{alg:binary}。
+其中输入参数$K$表示考虑向前连续$K$帧图片的连续性。
+
+\begin{algorithm}
+	\begin{algorithmic}[t]
+		\Function {MedianBlur}{Matrix $A$, threshold $\theta$}
+			\State $N, M \leftarrow A$.size()
+			\For {$i \in [0, N)$}
+				\For {$j \in [0, M)$}
+					\If {$A_{ij} \ge \theta}$
+						\State $A_{ij} \leftarrow 255$
+					\Else
+						\State $A_{ij} \leftarrow 0$
+					\EndIf
+				\EndFor
+			\EndFor
+		\EndFunction
+		\newline
+		\Function {MakeBinary}{Video $V$, Integer $K$}
+			\State $V' \leftarrow \emptyset$
+			\For {$i \in [0, V.length)$}
+				\State $A_{i} \leftarrow \frac{\sum_{max(0,i-K+1)}^{i}V_{i}}{i-max{0, i-K+1}+1}$
+				\State $D_{i} \leftarrow \sum_{j=0}^{2}|V_{i_{j}} - A_{i_{j}}|^{\alpha}$
+				\State $B_{i} \leftarrow$ MedianBlur($D_{i}$, Average($D_{i}$))
+				\State $V'_{i} \leftarrow <V_{i}, B_{i}>$
+			\EndFor
+			\State \textbf{Return} $V'$
+		\EndFunction
+	\end{algorithmic}
+	\caption{二进制通道构造算法}
+	\label{alg:binary}
+\end{algorithm}
+
+实验中取了$\alpha=1$。
+直观上，二进制通道表示了当前帧与之前相比的变化大小，变化较大的位置值为255，变化小的位置值为0。
+对于$K$的取值，$K$越大，考虑的时间越长，计算得到的结果近似背景建模的结果；$K$越小，考虑的时间越短，更加突出局部的变化性。
+由于伪代码中求和部分可以通过部分和进行优化，$K$的取值不影响计算时间复杂度。
+
+在本文的实现中，为方便起见，取$K=2$，即只考虑向前一帧的连续性。
+实践表明，在取$K=2$时的结果已经远远好于不加入新通道时的结果。
+
+\section{实现细节}
+本文模型除第一个卷积层外，均直接使用视觉几何组16层网络模型。
+
+第一个卷积层由于大小变化，由$64 \times 3 \times 3 \times 3$变为$64 \times 4 \times 3 \times 3$，多出来的部分用均值为$0$，标准差为$0.01$的高斯分布作初始化。
+
+对于输入的图片，每次将其随机调整大小至$1080 \times 1920$、$720 \times 1080$、$600 \times 960$、$480 \times 640$中的一个大小，来增强网络对不同大小的图片的适应性。
+
+训练网络时用与端对端的更快的区域卷积神经网络特征算法相同的方法。
+本文使用神经网络训练框架caffe\supercite{caffe}来完成实验，使用随机梯度下降法\footnote{即Stochastic Gradient Descent，通常简写为SGD}来训练网络，$50000$轮前学习率为$0.001$，$50000$轮后学习率$0.0001$，权重衰减参数为$0.0005$，共训练$60000$轮。
+%训练$60000$轮的原因是，无论是原始的端对端的更快的区域卷积神经网络特征算法，还是修正后的RGB-Binary算法，在验证集上测试时，取$60000$轮效果达到最优。
+
+\section{多尺度检测}
+当用网络对新图片做预测时，尽管更快的区域卷积神经网络特征算法声称其对于不同大小的图片有适应性，
+但实际上，卷积层对于输入图片的大小较为敏感，即使训练时输入了不同大小的图片，更快的区域卷积神经网络特征算法仍然不能只在一个合理的大小上给出适合的边界框。
+这个原因一部分是卷积网络中较深的节点的接受域是有限的，加上边界框网络给出的基准边界框的限制，其结果为边界框网络不能很好地给出较大的物体的边界框。
+还有一部分原因可能是视觉几何组16层网络模型原本是设计给大小为$224 \times 224$的输入图片使用的，当图片尺寸不合适之后，其识别能力会有很大程度上的弱化。
+
+本文在对图片进行测试的时候，将图片首先分别调整大小到$1080 \times 1920$、$720 \times 1080$、$600 \times 960$、$480 \times 640$、$240 \times 320$再通过神经网络进行预测，将所有预测结果合并之后，通过极大值抑制算法去掉重复的边界框得到答案。
+
+%考虑在卷积层结束前
+
+\section{追踪算法}
+对于视频数据，追踪算法\footnote{即Tracking}往往是一个相当实用的方法，通过前后帧的信息来补全人物。
+如同前文提到地，追踪算法在一定程度上解决人物被遮挡的问题。
+本文使用了一个简单的追踪算法来做人物追踪，对结果有了一定提升。
+
+具体实现时，本文首先对测试的视频每$10$帧进行了一次切割。
+对于每$10$帧，使用网络流的算法进行连接并补全边界框。
+现在有许多追踪算法\supercite{trackingreview, LFDtracking}，在此不再赘述。
+本文实现了其中一种网络流算法\supercite{trackingflow}。
+该算法流程图见\ref{alg:tracking}。
+其中补全的边界框的得分为前后边界框的得分的平均值。
+
+\begin{algorithm}
+	\begin{algorithmic}[t]
+		\Function {Tracking}{BoungingBoxList $L$}
+			\State $net \leftarrow$ empty minimal cost network
+			\State $C \leftarrow 5$
+			\For {$B \in L$}
+				\State $net$.addnode($B, B'$)
+				\State $net$.addedge($B, B', -1, 1$)
+				\State $net$.addedge($net.Source, B, BuildTrajectoryCost, 1$)
+				\State $net$.addedge($B', net.Destination, 0, 1$)
+			\EndFor
+			\For {$B_{1}, B_{2} \in L$}
+				\If {$1 \le B_{2}.frameID - B_{1}.frameID \le C$}
+					\State $net$.addedge($B_{1}', B_{2}$, $\frac{\lambda \times Distance(B_{1}.boundingbox, B_{2}.boundingbox)}{B_{2}.frameID - B_{1}.frameID}$, 1)
+				\EndIf
+			\EndFor
+			\State $net$.Solve()
+			\State $Result \leftarrow L$
+			\For {$B_{1}, B_{2} \in L$}
+				\If {$2 \le B_{2}.frameID - B_{1}.frameID \le C$}
+					\If {$net.edge(B_{1}', B_{2})$ is full}
+						\State $Result \leftarrow Result \cup$ New BoundingBoxes Between $B_{1}$ and $B_{2}$
+					\EndIf
+				\EndIf
+			\EndFor
+			\State \textbf{Return} $Result$
+		\EndFunction
+	\end{algorithmic}
+	\caption{跟踪算法}
+	\label{alg:tracking}
+\end{algorithm}
+
+\newpage
+\chapter{实验结果}
+
+\section{实验数据}
+本文使用了caffe的视觉几何组16层网络模型进行微调\footnote{即Fine-tune}。
+训练集为一个非公开的，视角固定的具有3个视频，约30万帧图片的数据集。
+验证集为另一个非公开的，视角固定的具有11个视频，约1万帧图片的数据集。
+测试集为TownCenter，MOT15，MOT16三个公开数据集\supercite{towncenter, mot15, mot16}。
+以平均正确率均值为评价标准，以标准的端对端的更快的区域卷积神经网络特征算法为基准，本文的各项结果在各数据集上均有明显优势。
+
+在TownCenter数据集上，结果见\ref{tab:towncenter}。
+由于TownCenter数据集中有些标注的边界框会超出图片大小，此处计算时已经经过预处理，即将TownCenter数据集中标注的边界框限定在图片大小范围内。
+
+\begin{table}[!hbp]
+	\begin{tabular}{|c|c|c|}
+		\hline
+		Algorithm & mAP(IoU=0.5) & mAP(IoU=0.7) \\
+		\hline
+		Faster R-CNN & 0.84283 & -\\
+		\hline
+		Faster R-CNN + Multiscale & 0.86175 & 0.37336 \\
+		\hline
+		Faster R-CNN + Multiscale + Tracking & 0.86463 & 0.37416 \\
+		\hline
+		RGB-Binary & 0.85315 & - \\
+		\hline
+		RGB-Binary + Multiscale & 0.88620 & 0.47131 \\
+		\hline
+		RGB-Binary + Multiscale + Tracking & \textbf{0.88967} & \textbf{0.47479} \\
+		\hline
+	\end{tabular}
+	\caption{TownCenter数据集}
+	\label{tab:towncenter}
+\end{table}
+
+在MOT15数据集上，结果见\ref{tab:MOT15}。
+
+\begin{table}[!hbp]
+	\begin{tabular}{|c|c|c|}
+		\hline
+		Algorithm & mAP(IoU=0.5) & mAP(IoU=0.7) \\
+		\hline
+		Faster R-CNN + Multiscale & 0.62777 & 0.20972 \\
+		\hline
+		Faster R-CNN + Multiscale + Tracking & 0.63600 & 0.21270 \\
+		\hline
+		RGB-Binary + Multiscale & 0.67200 & 0.25094 \\
+		\hline
+		RGB-Binary + Multiscale + Tracking & \textbf{0.67889} & \textbf{0.25408} \\
+		\hline
+	\end{tabular}
+	\caption{MOT15数据集}
+	\label{tab:MOT15}
+\end{table}
+
+\newpage
+
+在MOT16数据集上，结果见\ref{tab:MOT16}。
+
+\begin{table}[!hbp]
+	\begin{tabular}{|c|c|c|}
+		\hline
+		Algorithm & mAP(IoU=0.5) & mAP(IoU=0.7) \\
+		\hline
+		Faster R-CNN + Multiscale & 0.49023 & 0.22837 \\
+		\hline
+		Faster R-CNN + Multiscale + Tracking & 0.49912 & 0.23277 \\
+		\hline
+		RGB-Binary + Multiscale & 0.50406 & 0.26435 \\
+		\hline
+		RGB-Binary + Multiscale + Tracking & \textbf{0.51416} & \textbf{0.26880} \\
+		\hline
+	\end{tabular}
+	\caption{MOT16数据集}
+	\label{tab:MOT16}
+\end{table}
+
+从数据中可以看出，RGB-Binary算法通过结合了视频中的前后帧的信息，得到的结果明显优于不结合前后帧信息的基准算法。
+无论在TownCenter、MOT15还是MOT16数据集，选择的相交指数为0.5还是0.7，RGB-Binary算法均在基准算法上有明显提高。
+这说明了即使简单地结合前后帧信息也能够明显地提高行人识别的精度和边界框的准确度。
+本文还尝试了使用其它结合前后帧的方法，如两帧之间的值简单作差后对红绿蓝三通道求和，其效果相对于基准算法也有明显提高，但并没有RGB-Binary算法明显。
+其主要原因可能是RGB-Binary利用了二值化，删去了大部分噪音，使额外的信息尽可能地表示了运动物体的位置，从而使结果有了显著提升。
+同样地，使用光流法\footnote{即Optical Flow}得到的结果也并如RGB-Binary算法优秀。
+
+在网络结构上，除了视觉几何组16层网络之外，本文还尝试了使用深度残余网络\footnote{即Deep Residual Network}\supercite{resnet}进行训练，然而可能由于受限于设备与训练方法，结果并没有使用文中所述方法好。
+
+\section{平均正确率均值曲线}
+
+%towncenter
+
+%\newpage
+
+%\begin{figure}[!hbp]
+%	\centering
+%	\includegraphics[width=9cm]{images/towncenter_3c_5.eps}
+%	\caption{recall-precision curve, TownCenter, Faster R-CNN with Multiscale, IoU=0.5, mAP=0.86175}
+%\end{figure}
+
+%\begin{figure}[!hbp]
+%	\centering
+%	\includegraphics[width=9cm]{images/towncenter_3c_7.eps}
+%	\caption{recall-precision curve, TownCenter, Faster R-CNN with Multiscale, IoU=0.7, mAP=0.37336}
+%\end{figure}
+
+\newpage
+
+\begin{figure}[!hbp]
+	\centering
+	\includegraphics[width=9cm]{images/towncenter_3c_tracking_5.eps}
+	\caption{recall-precision curve, TownCenter, Faster R-CNN with Multiscale and Tracking, IoU=0.5, mAP=0.86463}
+\end{figure}
+
+\begin{figure}[!hbp]
+	\centering
+	\includegraphics[width=9cm]{images/towncenter_3c_tracking_7.eps}
+	\caption{recall-precision curve, TownCenter, Faster R-CNN with Multiscale and Tracking, IoU=0.7, mAP=0.37416}
+\end{figure}
+
+%\newpage
+
+%\begin{figure}[!hbp]
+%	\centering
+%	\includegraphics[width=9cm]{images/towncenter_rgbb2_5.eps}
+%	\caption{recall-precision curve, TownCenter, RGB-Binary with Multiscale, IoU=0.5, mAP=0.88389}
+%\end{figure}
+
+%\begin{figure}[!hbp]
+%	\centering
+%	\includegraphics[width=9cm]{images/towncenter_rgbb2_7.eps}
+%	\caption{recall-precision curve, TownCenter, RGB-Binary with Multiscale, IoU=0.7, mAP=0.47131}
+%\end{figure}
+
+\newpage
+
+\begin{figure}[!hbp]
+	\centering
+	\includegraphics[width=9cm]{images/towncenter_rgbb2_tracking_5.eps}
+	\caption{recall-precision curve, TownCenter, RGB-Binary with Multiscale and Tracking, IoU=0.5, mAP=0.88967}
+\end{figure}
+
+\begin{figure}[!hbp]
+	\centering
+	\includegraphics[width=9cm]{images/towncenter_rgbb2_tracking_7.eps}
+	\caption{recall-precision curve, TownCenter, RGB-Binary with Multiscale and Tracking, IoU=0.7, mAP=0.47479}
+\end{figure}
+
+% mot15
+
+\newpage
+
+\begin{figure}[!hbp]
+	\centering
+	\includegraphics[width=9cm]{images/mot15_3c_tracking_5.eps}
+	\caption{recall-precision curve, MOT15, Faster R-CNN with Multiscale and Tracking, IoU=0.5, mAP=0.63600}
+\end{figure}
+
+\begin{figure}[!hbp]
+	\centering
+	\includegraphics[width=9cm]{images/mot15_3c_tracking_7.eps}
+	\caption{recall-precision curve, MOT15, Faster R-CNN with Multiscale and Tracking, IoU=0.7, mAP=0.21270}
+\end{figure}
+
+\newpage
+
+\begin{figure}[!hbp]
+	\centering
+	\includegraphics[width=9cm]{images/mot15_rgbb2_tracking_5.eps}
+	\caption{recall-precision curve, MOT15, RGB-Binary with Multiscale, IoU=0.5, mAP=0.67889}
+\end{figure}
+
+\begin{figure}[!hbp]
+	\centering
+	\includegraphics[width=9cm]{images/mot15_rgbb2_tracking_7.eps}
+	\caption{recall-precision curve, MOT15, RGB-Binary with Multiscale, IoU=0.7, mAP=0.25408}
+\end{figure}
+
+% mot16
+
+\newpage
+
+\begin{figure}[!hbp]
+	\centering
+	\includegraphics[width=9cm]{images/mot16_3c_tracking_5.eps}
+	\caption{recall-precision curve, MOT16, Faster R-CNN with Multiscale and Tracking, IoU=0.5, mAP=0.49912}
+\end{figure}
+
+\begin{figure}[!hbp]
+	\centering
+	\includegraphics[width=9cm]{images/mot16_3c_tracking_7.eps}
+	\caption{recall-precision curve, MOT16, Faster R-CNN with Multiscale and Tracking, IoU=0.7, mAP=0.23277}
+\end{figure}
+
+\newpage
+
+\begin{figure}[!hbp]
+	\centering
+	\includegraphics[width=9cm]{images/mot16_rgbb2_tracking_5.eps}
+	\caption{recall-precision curve, MOT16, RGB-Binary with Multiscale, IoU=0.5, mAP=0.51416}
+\end{figure}
+
+\begin{figure}[!hbp]
+	\centering
+	\includegraphics[width=9cm]{images/mot16_rgbb2_tracking_7.eps}
+	\caption{recall-precision curve, MOT16, RGB-Binary with Multiscale, IoU=0.7, mAP=0.26880}
+\end{figure}
+
+\newpage
+
+\section{实验图片}
+
+\begin{figure}[!hbp]
+	\centering
+	\includegraphics[width=20cm, angle=90]{images/train_sample.eps}
+	\caption{训练集标注数据}
+\end{figure}
+
+\begin{figure}[!hbp]
+	\centering
+	\includegraphics[width=20cm, angle=90]{images/train_sample_b.eps}
+	\caption{二进制通道数据}
+\end{figure}
+
+\newpage
+
+以下图片只显示确信度大于0.97的边界框
+
+\begin{figure}[!hbp]
+	\centering
+	\includegraphics[width=20cm, angle=90]{images/TownCenter_sample.eps}
+	\caption{TownCenter数据集部分结果}
+\end{figure}
+
+\begin{figure}[!hbp]
+	\centering
+	\includegraphics[width=20cm, angle=90]{images/mot15_sample.eps}
+	\caption{MOT15数据集部分结果}
+\end{figure}
+
+\begin{figure}[!hbp]
+	\centering
+	\includegraphics[width=20cm, angle=90]{images/mot16_sample.eps}
+	\caption{MOT16数据集部分结果}
+\end{figure}
+	
+	%TownCenter threshold = 0.97
+	%MOT15 threshold = 0.97
+	
+	
+% vim:ts=4:sw=4
